@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>FansChat — Demo (Görüntülü, Omegle Stili)</title>
+<style>
+  :root{
+    --bg:#061226; --card:#07142a; --accent:#ff4d6d; --muted:#9fb0c8;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:linear-gradient(180deg,#031026,#061226);color:#eaf3ff}
+  .wrap{max-width:1100px;margin:28px auto;padding:18px}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  h1{margin:0;font-size:20px}
+  .controls{display:flex;gap:10px;align-items:center}
+  button{background:var(--accent);border:none;padding:10px 14px;border-radius:10px;color:white;font-weight:700;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+  .layout{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:900px){ .layout{grid-template-columns:1fr} }
+
+  .panel{background:rgba(255,255,255,0.01);padding:12px;border-radius:10px;min-height:380px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:flex-start}
+  .video-wrap{width:100%;height:100%;display:flex;gap:10px;align-items:stretch}
+  .video-box{flex:1;background:#000;border-radius:8px;overflow:hidden;position:relative;min-height:240px;display:flex;align-items:center;justify-content:center}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .label{position:absolute;left:8px;top:8px;background:rgba(0,0,0,0.46);padding:6px 8px;border-radius:8px;font-size:13px;color:var(--muted)}
+  .big-actions{display:flex;gap:10px;align-items:center;margin-top:8px}
+  .status{font-size:13px;color:var(--muted);margin-left:6px}
+  .overlay{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(180deg, rgba(2,6,23,0.6), rgba(2,6,23,0.6));
+    color:white;font-weight:700;font-size:20px;
+  }
+  .dotloader{display:inline-block;margin-left:8px}
+  .dotloader span{animation:dot 1s infinite;opacity:0.15;margin:0 2px}
+  .dotloader span:nth-child(1){animation-delay:0s}
+  .dotloader span:nth-child(2){animation-delay:0.15s}
+  .dotloader span:nth-child(3){animation-delay:0.3s}
+  @keyframes dot{50%{opacity:1}100%{opacity:0.15}}
+
+  footer.note{margin-top:12px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <h1>FansChat — Demo (Görüntülü)</h1>
+        <div class="controls">
+          <div id="status" class="status">Hazır</div>
+          <button id="startBtn">Kamerayı Aç</button>
+          <button id="nextBtn" class="ghost" disabled>Next</button>
+          <button id="stopBtn" class="ghost" disabled>Stop</button>
+        </div>
+      </header>
+
+      <div class="layout">
+        <div class="panel">
+          <div class="video-wrap" style="flex-direction:column;align-items:stretch;gap:12px">
+            <div class="video-box" id="localBox">
+              <div class="label">Sen</div>
+              <video id="localVideo" autoplay muted playsinline></video>
+            </div>
+
+            <div class="video-box" id="remoteBox">
+              <div class="label">Partner (Demo)</div>
+              <!-- overlay gösterilebilir -->
+              <div id="remoteOverlay" class="overlay" style="display:none">Bağlanıyor<span class="dotloader"><span>•</span><span>•</span><span>•</span></span></div>
+              <video id="remoteVideo" autoplay playsinline muted></video>
+            </div>
+          </div>
+          <div class="big-actions">
+            <div class="status" style="margin-right:12px">Sadece görüntü — demo</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 style="margin:0 0 8px 0">Nasıl çalışır?</h3>
+          <ol style="margin:0 0 12px 16px;color:var(--muted)">
+            <li>Kamerayı Aç tuşuna bas — tarayıcı izin isteyecek.</li>
+            <li>Next ile yeni partner (demo) simülasyonu başlar.</li>
+            <li>Gerçek bağlantı yok; bu sadece arayüz ve his için.</li>
+          </ol>
+          <div style="margin-top:auto;text-align:center">
+            <button id="fakeEffectBtn" class="ghost" style="margin-bottom:8px">Partner Görüntüsünü Değiştir (Efekt)</button>
+            <div style="color:var(--muted);font-size:13px">Efekt: partner görünüşünü sahte olarak değiştirir</div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="note">Demo: kimseye bağlanmaz. Gerçek uygulama için signaling + WebRTC sunucusu gerekir.</footer>
+    </div>
+  </div>
+
+<script>
+/*
+  FansChat demo — sadece HTML/JS
+  - Gerçek eşleştirme YOK.
+  - "Next" basıldığında remoteVideo'ya küçük bir bekleme ekranı gösterip sonra
+    localStream'in klonunu (görsel olarak değiştirilmiş) atar — böylece Omegle hissi olur.
+*/
+
+const startBtn = document.getElementById('startBtn');
+const nextBtn = document.getElementById('nextBtn');
+const stopBtn = document.getElementById('stopBtn');
+const statusEl = document.getElementById('status');
+const localVideo = document.getElementById('localVideo');
+const remoteVideo = document.getElementById('remoteVideo');
+const remoteOverlay = document.getElementById('remoteOverlay');
+const fakeEffectBtn = document.getElementById('fakeEffectBtn');
+
+let localStream = null;
+let remoteStream = null;
+let effectIndex = 0;
+const effects = [
+  '', // normal
+  'filter: hue-rotate(40deg) saturate(1.2) brightness(0.95); transform: scaleX(-1);',
+  'filter: contrast(1.1) hue-rotate(-30deg) saturate(0.9) blur(0px);',
+  'filter: grayscale(0.5) brightness(1.02); transform: scale(1.02);',
+  'filter: sepia(0.35) hue-rotate(10deg) saturate(1.3);'
+];
+
+function setStatus(s){ statusEl.textContent = s; }
+
+async function startCamera(){
+  setStatus('Kamera izni isteniyor...');
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    localVideo.srcObject = localStream;
+    setStatus('Kamera açık');
+    startBtn.disabled = true;
+    nextBtn.disabled = false;
+    stopBtn.disabled = false;
+  } catch(err){
+    console.error('getUserMedia hatası', err);
+    alert('Kamera açılamadı: ' + (err.message || err));
+    setStatus('Kamera kapalı');
+  }
+}
+
+function stopAll(){
+  if(localStream){
+    localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+    localVideo.srcObject = null;
+  }
+  if(remoteStream){
+    remoteStream.getTracks().forEach(t => t.stop());
+    remoteStream = null;
+    remoteVideo.srcObject = null;
+  }
+  setStatus('Durduruldu');
+  startBtn.disabled = false;
+  nextBtn.disabled = true;
+  stopBtn.disabled = true;
+}
+
+function simulateConnect(){
+  // remote overlay göster, sonra klonla ve efekt uygula
+  if(!localStream){
+    alert('Önce kamerayı açmalısın.');
+    return;
+  }
+
+  setStatus('Partner aranıyor...');
+  remoteOverlay.style.display = 'flex';
+  remoteVideo.style.opacity = '0.18';
+
+  // kısa gecikme ile bağlanmış gibi göster
+  setTimeout(() => {
+    // remote stream = localStream.clone() (sadece video track kopyası)
+    try {
+      if(remoteStream){
+        remoteStream.getTracks().forEach(t => t.stop());
+      }
+      remoteStream = localStream.clone ? localStream.clone() : localStream;
+      // remote videonun sesini kapatıyoruz (echo olmaması için)
+      remoteVideo.muted = true;
+      remoteVideo.srcObject = remoteStream;
+
+      // efekt uygula
+      applyEffect();
+
+      remoteOverlay.style.display = 'none';
+      remoteVideo.style.opacity = '1';
+      setStatus('Partner bağlı (demo)');
+    } catch(e){
+      console.error('Simulate connect error', e);
+      setStatus('Bağlantı hatası (demo)');
+      remoteOverlay.style.display = 'none';
+    }
+  }, 1000 + Math.random()*900); // 1-1.9s arası
+}
+
+function applyEffect(){
+  const style = effects[effectIndex % effects.length];
+  remoteVideo.style.cssText = style + ';width:100%;height:100%;object-fit:cover;';
+}
+
+startBtn.addEventListener('click', startCamera);
+stopBtn.addEventListener('click', () => { if(confirm('Demo durdurulsun mu?')) stopAll(); });
+
+// Next: yeni partner (simülasyon)
+nextBtn.addEventListener('click', () => {
+  setStatus('Next: yeni partner aranıyor...');
+  // cihazdaki stream'i bir süre durdurmadan remote'u yeniden ata (simülasyon)
+  remoteOverlay.style.display = 'flex';
+  remoteVideo.style.opacity = '0.18';
+  // hafif efekt değişimiyle yeni partner izlenimi
+  effectIndex++;
+  setTimeout(() => {
+    // yeniden bağlanma
+    if(localStream){
+      if(remoteStream){
+        remoteStream.getTracks().forEach(t=>t.stop());
+      }
+      remoteStream = localStream.clone ? localStream.clone() : localStream;
+      remoteVideo.srcObject = remoteStream;
+      applyEffect();
+      remoteOverlay.style.display = 'none';
+      remoteVideo.style.opacity = '1';
+      setStatus('Yeni partner bağlı (demo)');
+    } else {
+      remoteOverlay.style.display = 'none';
+      setStatus('Kamera kapalı — aç ve tekrar dene');
+    }
+  }, 900 + Math.random()*700);
+});
+
+fakeEffectBtn.addEventListener('click', () => {
+  effectIndex++;
+  applyEffect();
+  setStatus('Partner görüntüsü değiştirildi (demo)');
+});
+
+// temiz kapanış
+window.addEventListener('beforeunload', () => {
+  if(localStream) localStream.getTracks().forEach(t=>t.stop());
+  if(remoteStream) remoteStream.getTracks().forEach(t=>t.stop());
+});
+</script>
+</body>
+</html>
